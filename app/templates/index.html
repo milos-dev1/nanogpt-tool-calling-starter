@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NanoGPT Tool-Calling Assistant</title><link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="page">
+    <header><p class="eyebrow">LEARN HOW AI USES TOOLS</p><h1>NanoGPT Tool-Calling Assistant</h1>
+      <p>Ask a question. If a tool is useful, the model can request it and your Python application will run it.</p></header>
+    <section class="panel">
+      <h2>Try a tool</h2><div class="examples"><button class="example" data-prompt="What is (125 + 75) * 4?">Try calculator</button>
+      <button class="example" data-prompt="How many words and characters are in: Tool calling lets a model ask an application to run a function.">Try text statistics</button></div>
+      <label for="message">Your message</label><textarea id="message" rows="4" placeholder="Example: Calculate 18 percent of 245."></textarea>
+      <button id="send">Send</button><p id="status" role="status"></p>
+    </section>
+    <section class="panel"><h2>Assistant response</h2><pre id="answer">Your response will appear here.</pre>
+      <p id="tools" class="muted">Tools used: none yet</p></section>
+    <section class="panel explainer"><h2>What happens behind the scenes?</h2>
+      <ol><li>The application sends your message and tool descriptions to NanoGPT.</li>
+      <li>The model may return a tool call with a name and JSON arguments.</li>
+      <li>Python checks the tool name and arguments, then executes an allowed function.</li>
+      <li>The result is sent back to the model, which writes the final answer.</li></ol>
+      <p><strong>Safety:</strong> the model does not execute Python code. The application runs only two allowlisted functions.</p>
+    </section>
+    <footer>Educational project · Choose a NanoGPT model that supports tool calling. Tool calls may incur API charges.</footer>
+  </main><script src="/static/app.js"></script>
+</body></html>
