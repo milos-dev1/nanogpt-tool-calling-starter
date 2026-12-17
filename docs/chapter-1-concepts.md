@@ -1,45 +1,114 @@
-# Chapter 1 — Tool Calling Concepts
+# Chapter 1 — Tool Calling: Concepts and Mental Models
 
-## 1. Why models need tools
+This chapter explains what tool calling is, why the model does not execute code itself, and how an application safely connects a language model to ordinary functions. Read it before following Chapter 2.
 
-A language model generates text from context. It cannot reliably perform live actions or inspect your local application data unless the application gives it a controlled way to request those capabilities. A tool is an ordinary function that the application makes available to the model.
+## 1. Why a language model needs tools
 
-## 2. The model requests; Python executes
+A language model generates text from the messages it receives. It can explain how to calculate a value, but that is not the same as running a calculator. It cannot inspect your application's database, read a local file, or perform a real-world action unless the surrounding application exposes a controlled capability.
 
-Tool calling has two separate parts:
+A **tool** is an ordinary function that the application makes available to the model. Examples include a calculator, a database lookup, a search operation, or a shipping-rate query.
 
-1. The model decides that a tool may help and returns a structured request: tool name plus arguments.
-2. Your application checks that request and executes the corresponding function.
+The important distinction is that the model proposes an action; the application performs it.
 
-The model does not run the Python function itself. This separation is essential for safety and control.
+## 2. Three separate responsibilities
 
-## 3. Tool schemas
+| Part | Responsibility | This repository |
+|---|---|---|
+| Language model | Understand the request and decide whether a tool may help | NanoGPT chat-completions model |
+| Application | Validate the request, enforce policy, execute approved code | FastAPI service and registry |
+| Tool function | Perform one narrow operation and return a result | Calculator and text statistics |
 
-A tool schema describes the function name, what it does, and the JSON arguments it accepts. For example, a calculator tool can require one string property named `expression`. The schema helps the model construct the request, but the application must still validate the arguments.
+Keeping these responsibilities separate makes the system easier to test. It also prevents a model response from becoming executable code.
 
-## 4. The tool-calling loop
+## 3. The request/response protocol
 
-The basic flow is:
+A typical interaction has multiple model requests:
 
-- Send user messages and tool definitions to the model.
-- Inspect the assistant response for tool calls.
-- Execute each permitted tool.
-- Add each result as a `tool` message with its matching tool-call ID.
-- Send the updated conversation back to the model.
-- Stop when the model returns a normal answer or the application reaches its round limit.
+1. The application sends the user's message and available tool schemas.
+2. The model returns an assistant message containing a structured tool call.
+3. The application reads the tool name and JSON arguments.
+4. The application validates the request and calls its own Python function.
+5. The application adds a tool-result message with the matching tool-call ID.
+6. The application sends the updated conversation to the model.
+7. The model writes a user-facing answer.
 
-## 5. Allowlisting and validation
+The tool-call ID links a result to the exact request that produced it. A tool result is not automatically shown to the user; the model usually interprets it and writes the final explanation.
 
-Never execute an arbitrary function name supplied by a model. Keep a registry of allowed functions, validate argument types and fields, limit input sizes, and handle errors. The calculator in this project parses arithmetic syntax and permits only selected AST operators. It does not use `eval()`.
+    User: "What is (12 + 8) * 3?"
+          |
+          v
+    Application sends messages + tool schemas
+          |
+          v
+    NanoGPT requests calculator(expression="(12 + 8) * 3")
+          |
+          v
+    Application validates and runs calculate(...)
+          |
+          v
+    Tool result: 60
+          |
+          v
+    Application sends tool result back to NanoGPT
+          |
+          v
+    NanoGPT: "The answer is 60."
 
-## 6. Model compatibility
+## 4. What a tool schema does—and does not do
 
-Tool calling is not guaranteed for every model. Choose a NanoGPT model that explicitly supports tool/function calling, and check its current model details. The application uses the OpenAI-compatible Chat Completions request shape with `tools` and `tool_choice`.
+A schema describes the function's name, purpose, parameters, types, and required fields. The calculator, for example, accepts one string named expression.
 
-## 7. Limits and costs
+The schema is a communication contract that helps the model construct a well-shaped request. It is **not** a security boundary. A model can still return malformed JSON, omit a field, provide the wrong type, or invent a tool name. The application must validate the request again before execution.
 
-Every model round can be a separate billable API request. Keep the tool loop short, cap tool input sizes, and avoid giving the model unnecessary tools. This starter stops after a small number of tool rounds.
+This project uses additionalProperties=false and validates the exact argument keys in Python. This keeps the contract narrow and makes unexpected fields visible.
 
-## 8. What this project does not do
+## 5. The allowlist is the security boundary
 
-It does not run arbitrary shell commands, access files, send emails, browse the internet, or make purchases. It demonstrates the tool-call protocol with two harmless local functions.
+Never dispatch a model-provided function name with dynamic lookup, and never execute model output with eval() or exec().
+
+Instead, use an explicit registry:
+- calculator maps to a known arithmetic function.
+- text_stats maps to a known text-counting function.
+- Every other name is rejected.
+
+The calculator parses an expression into Python's Abstract Syntax Tree (AST), then evaluates only selected numeric constants and arithmetic operators. It rejects function calls, attribute access, imports, and other Python syntax. This is a deliberately small safe subset, not a general Python interpreter.
+
+A useful design rule is: **a tool should have one clear purpose, narrow inputs, bounded work, and a predictable result.**
+
+## 6. Tool errors are observations too
+
+A tool can fail because its arguments are invalid, a resource is missing, or an operation is not permitted. Return an explicit error result rather than silently pretending the action succeeded.
+
+The model can then explain the problem or ask the user to correct the input. The application should not rely on the model to validate the request on its behalf.
+
+## 7. Why the loop needs limits
+
+A model can request multiple tools or repeatedly ask for more actions. Each model round can add latency and provider cost. This starter uses a small maximum number of tool rounds and exposes only two simple tools.
+
+Other useful controls include maximum message and argument sizes, per-tool timeouts, a maximum number of tool calls per response, rate limits, user-level quotas, and human confirmation before consequential actions.
+
+## 8. Tool calling is not the same as an autonomous agent
+
+Tool calling is the protocol that lets a model request application functions. An **agent** is a broader control loop that uses model decisions and tool results repeatedly to make progress toward a goal.
+
+This repository focuses on the tool-calling mechanism. The separate NanoGPT AI Agent Starter builds on the same idea by adding a bounded task loop and short-term task notes.
+
+## 9. Model compatibility and provider details
+
+This project uses NanoGPT's OpenAI-compatible Chat Completions request format. Tool calling depends on the selected model and provider implementation; not every model supports it in the same way. Choose a model that advertises tool/function-calling support in your NanoGPT account and test its response shape.
+
+An OpenAI-compatible request format does not mean the application is sending requests to OpenAI. The configured NanoGPT base URL determines the provider endpoint.
+
+## 10. What this starter intentionally does not do
+
+It does not execute shell commands, browse the web, access arbitrary files, send emails, make purchases, or call arbitrary APIs. Those capabilities introduce additional permission, privacy, and reliability concerns. Start with small local tools, understand the protocol, and add capabilities only when you can validate and test them.
+
+## Check your understanding
+
+1. Which component actually executes a Python function: the model or the application?
+2. Why is a JSON schema not enough to protect a tool?
+3. What does the tool-call ID connect?
+4. Why is an allowlist safer than dynamic function lookup?
+5. What could happen if the tool loop had no maximum number of rounds?
+
+**Next:** Chapter 2 — Build the Tool-Calling Assistant.
